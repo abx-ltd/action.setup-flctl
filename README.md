@@ -95,9 +95,13 @@ action does not change it.
 
 - `gh`, `git`, `tar` and `ssh` on the runner. GitHub-hosted runners have them.
 - A flctl release with a tarball for the runner. flctl's Linux tarballs are attached to
-  each release by its `Release Linux tarballs` workflow.
+  each release by its `Release Linux tarballs` workflow; flctl 0.15.1 and earlier have
+  macOS tarballs only, so on a Linux runner pass a `version` that has them.
+- `flctl ws switch <PIN>`, the first step of the example, is in the flctl releases after
+  0.15.1.
 
 ## Versions
 
-Use a release tag of this repository (`@v1`). The `version` input chooses the flctl
-release, and is separate from it.
+`@v1` is the latest `v1.x.y` release of this action, and moves to each one; `@v1.0.0`, or
+a commit, stays where it is. A change that breaks a workflow comes as `v2`. The `version`
+input chooses the flctl release, and is separate from it.
