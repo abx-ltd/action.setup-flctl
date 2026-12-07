@@ -93,6 +93,9 @@ action does not change it.
 
 ## Requirements
 
+- A workflow in a repository of the `abx-ltd` organization. This repository is private,
+  and its **Settings → Actions → General → Access** lets the organization's repositories
+  use it; a repository outside the organization cannot.
 - `gh`, `git`, `tar` and `ssh` on the runner. GitHub-hosted runners have them.
 - A flctl release with a tarball for the runner. flctl's Linux tarballs are attached to
   each release by its `Release Linux tarballs` workflow; flctl 0.15.1 and earlier have
