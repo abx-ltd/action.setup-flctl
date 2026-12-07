@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Set up flctl on a GitHub Actions runner. Run by action.yml; see README.md.
+#
+#   1. Install the flctl and flci binaries of a release, for this runner's platform.
+#   2. Give flctl a home it can write (STRATIFY_HOME), unless the job set one.
+#   3. Let git reach the repositories a flctl workspace lists (.flows/workspace.hcl):
+#      name the SSH host aliases its URLs use, send those URLs to https://github.com,
+#      and answer for github.com with the token.
+#
+# Inputs arrive as SETUP_FLCTL_* variables (not FLCTL_*, which flctl itself reads).
+
+set -euo pipefail
+
+fail() {
+  echo "::error title=$1::$2"
+  exit 1
+}
+
+version=${SETUP_FLCTL_VERSION:-latest}
+repository=${SETUP_FLCTL_REPOSITORY:-}
+token=${SETUP_FLCTL_TOKEN:-}
+release_token=${SETUP_FLCTL_RELEASE_TOKEN:-}
+aliases=${SETUP_FLCTL_SSH_ALIASES:-}
+git_auth=${SETUP_FLCTL_GIT_AUTH:-true}
+tools="flctl flci"
+
+[ -n "$release_token" ] || release_token=$token
+[ -n "$repository" ] || fail "repository is empty" "Set the repository input to the GitHub repository whose releases hold the flctl tarballs."
+[ -n "$release_token" ] || fail "token is not set" "Pass a token that can read the releases of $repository (the token input, or release-token)."
+: "${RUNNER_TEMP:?RUNNER_TEMP is not set: this script runs on a GitHub Actions runner}"
+: "${GITHUB_PATH:?GITHUB_PATH is not set: this script runs on a GitHub Actions runner}"
+: "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set: this script runs on a GitHub Actions runner}"
+: "${GITHUB_ENV:?GITHUB_ENV is not set: this script runs on a GitHub Actions runner}"
+command -v gh >/dev/null || fail "gh is not installed" "The action downloads the release with the GitHub CLI, which GitHub-hosted runners have. Install gh on this runner."
+
+home="$RUNNER_TEMP/setup-flctl"
+mkdir -p "$home/bin" "$home/download"
+
+# --- the platform --------------------------------------------------------------------
+
+# flctl names a release tarball <tool>-<version>-<arch>-<os>.tar.gz.
+case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) fail "Unsupported runner" "flctl runs on Linux and macOS; this runner is $(uname -s)." ;;
+esac
+case "$(uname -m)" in
+  x86_64 | amd64) arch=x86_64 ;;
+  aarch64 | arm64) arch=aarch64 ;;
+  *) fail "Unsupported runner" "flctl is built for x86_64 and aarch64; this runner is $(uname -m)." ;;
+esac
+triple="$arch-$os"
+
+# --- the version -----------------------------------------------------------------------
+
+if [ "$version" = latest ]; then
+  tag=$(GH_TOKEN=$release_token gh release view --repo "$repository" --json tagName --jq .tagName) ||
+    fail "No latest release" "Cannot read the latest release of $repository. Check that the token can read it."
+  version=$tag
+fi
+version=${version#releases/gh/}
+version=${version#v}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
+  fail "Not a version" "\`$version\` is not a flctl version. Use one such as 0.16.0, or latest."
+tag="releases/gh/$version"
+
+# --- the binaries ------------------------------------------------------------------------
+
+for tool in $tools; do
+  asset="$tool-$version-$triple.tar.gz"
+  if ! GH_TOKEN=$release_token gh release download "$tag" --repo "$repository" \
+    --pattern "$asset" --dir "$home/download" --clobber; then
+    attached=$(GH_TOKEN=$release_token gh release view "$tag" --repo "$repository" \
+      --json assets --jq '[.assets[].name] | join(", ")' 2>/dev/null) ||
+      fail "No release $version" "Cannot read the release $tag of $repository. Check the version, and that the token can read the repository."
+    fail "No $triple build of $version" "The release $tag of $repository has no $asset. It holds: ${attached:-nothing}."
+  fi
+  # Only the binary, whatever else the tarball holds.
+  tar -xzf "$home/download/$asset" -C "$home/bin" "$tool" ||
+    fail "Unexpected tarball" "$asset does not hold $tool at its top."
+  chmod +x "$home/bin/$tool"
+done
+rm -rf "$home/download"
+
+echo "$home/bin" >>"$GITHUB_PATH"
+echo "version=$version" >>"$GITHUB_OUTPUT"
+for tool in $tools; do
+  "$home/bin/$tool" --version
+done
+
+# --- flctl's home ------------------------------------------------------------------------
+
+# flctl keeps its repository store (`worktree` members, thin checkouts) and its package
+# checkouts under $STRATIFY_HOME, by default /private/stratify, which a runner's user
+# cannot create. A home the job chose is kept.
+if [ -z "${STRATIFY_HOME:-}" ]; then
+  mkdir -p "$home/stratify"
+  echo "STRATIFY_HOME=$home/stratify" >>"$GITHUB_ENV"
+  echo "STRATIFY_HOME is $home/stratify for the steps after this one."
+fi
+
+# --- git, for `flctl ws` -----------------------------------------------------------------
+
+if [ "$git_auth" != true ]; then
+  echo "git-auth is $git_auth: git is left as it is."
+  exit 0
+fi
+[ -n "$token" ] || fail "token is not set" "Pass a token that can read the repositories of the workspace, or set git-auth to false."
+
+# A URL of the manifest is sent to https://github.com, where the token answers.
+rewrite() {
+  local key="url.https://github.com/.insteadOf"
+  git config --global --get-all "$key" | grep -qxF -- "$1" || git config --global --add "$key" "$1"
+}
+
+# `Host <alias>` in ~/.ssh/config, so that `ssh -G <alias>` says github.com: flctl asks it
+# which host an alias stands for, to give the repository the namespace `github` that pins
+# record. Nothing connects over ssh.
+name_alias() {
+  local config="$HOME/.ssh/config"
+  mkdir -p "$HOME/.ssh"
+  chmod 700 "$HOME/.ssh"
+  if [ -f "$config" ] && awk -v alias="$1" '
+      tolower($1) == "host" { for (i = 2; i <= NF; i++) if ($i == alias) found = 1 }
+      END { exit !found }' "$config"; then
+    return
+  fi
+  printf '\nHost %s\n    HostName github.com\n    User git\n' "$1" >>"$config"
+  chmod 600 "$config"
+}
+
+for alias in ${aliases//,/ }; do
+  [[ "$alias" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
+    fail "Not a host alias" "\`$alias\` in ssh-aliases is not an SSH host alias."
+  name_alias "$alias"
+  rewrite "$alias:"
+  rewrite "git@$alias:"
+  rewrite "ssh://$alias/"
+  rewrite "ssh://git@$alias/"
+done
+rewrite "git@github.com:"
+rewrite "ssh://git@github.com/"
+
+# The token, in a file only this user reads. The empty value first drops any helper the
+# runner already has for github.com, so that this one answers.
+credentials="$home/git-credentials"
+(
+  umask 077
+  printf 'https://x-access-token:%s@github.com\n' "$token" >"$credentials"
+)
+git config --global --replace-all credential.https://github.com.helper ""
+git config --global --add credential.https://github.com.helper "store --file='$credentials'"
+
+echo "git reaches github.com with the token; host aliases: ${aliases:-none}."

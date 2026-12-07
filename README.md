@@ -1,0 +1,103 @@
+# Set up flctl
+
+A GitHub Action that installs **flctl** and **flci** on the runner and lets git reach the
+repositories of a flctl workspace. After it, a job runs the same commands a developer
+runs:
+
+- `flctl ws …` reads **`.flows/workspace.hcl`** and mounts the workspace's repositories;
+- `flci workflow …` reads **`.flows/workflows.hcl`** and runs the project's flow.
+
+```yaml
+jobs:
+  flows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: abx-ltd/action.setup-flctl@v1
+        with:
+          token: ${{ secrets.FLCTL_TOKEN }}
+
+      # .flows/workspace.hcl: mount the members at the commits of the newest pin.
+      - run: flctl ws switch @newest
+
+      # .flows/workflows.hcl: the project's flow. Install first what its methods need
+      # (cargo for rust_tarball, npm for npm_package, …).
+      - uses: dtolnay/rust-toolchain@stable
+      - run: flci workflow validate --all
+      - run: flci workflow build --all
+```
+
+A workspace with no pin in `.flows/pins/` mounts its members at the head of their branches
+instead: `flctl ws sync --no-update-workspace`. A repository with no
+`.flows/workspace.hcl` skips that step.
+
+## Inputs
+
+| Input | Default | Meaning |
+|-------|---------|---------|
+| `token` | required | A token that can read the contents of every repository of the workspace, and the releases of `repository` unless `release-token` is given. |
+| `version` | `latest` | The flctl version to install, such as `0.16.0`, or `latest` for the latest release. |
+| `release-token` | the `token` input | A token that can read the releases of `repository`. |
+| `repository` | `abx-ltd/rust.flctl-command` | The GitHub repository whose releases hold the tarballs. |
+| `ssh-aliases` | `gh_abx` | The SSH host aliases that stand for github.com in the URLs of `.flows/workspace.hcl` (`gh_abx` in `gh_abx:org/repo.git`), separated by spaces or commas. May be empty. |
+| `git-auth` | `true` | `false` installs the binaries and leaves git alone. |
+
+## Output
+
+| Output | Meaning |
+|--------|---------|
+| `version` | The version that was installed. |
+
+## The token
+
+The job's own `GITHUB_TOKEN` reads only the repository the workflow runs in, so it
+cannot fetch the other repositories of a workspace, nor download flctl from a private
+repository. Pass one that can: a fine-grained personal access token, or a GitHub App
+installation token, with **Contents: read** on
+
+- `repository` (for the release tarballs), and
+- every repository `.flows/workspace.hcl` lists.
+
+Store it as a secret (`FLCTL_TOKEN` above). When two tokens are simpler, `release-token`
+reads the releases and `token` reads the workspace.
+
+A step that publishes (`flci workflow distribute …` with `gh_release`, `homebrew_oci` or
+`gh_npm`) runs `gh`: give that step `GH_TOKEN` itself. The action does not export the
+token to later steps.
+
+## What it does on the runner
+
+1. Downloads `flctl-<version>-<arch>-<os>.tar.gz` and `flci-<version>-<arch>-<os>.tar.gz`
+   from the release `releases/gh/<version>` of `repository`, with `gh`, and puts the two
+   binaries in `$RUNNER_TEMP/setup-flctl/bin`, which it adds to `PATH`. Runners:
+   Linux and macOS, `x86_64` and `aarch64`. A release with no tarball for the runner
+   fails the step and lists what the release holds.
+2. Sets **`STRATIFY_HOME`** to `$RUNNER_TEMP/setup-flctl/stratify` for the steps after
+   it, unless the job already set one. flctl keeps its repository store there (for
+   `worktree` members and thin checkouts) and its package checkouts; its default,
+   `/private/stratify`, is not a folder a runner's user can create.
+3. With `git-auth`:
+   - **`~/.ssh/config`** gets `Host <alias>` / `HostName github.com` for each alias of
+     `ssh-aliases`. flctl asks `ssh -G` which host an alias stands for, so that a
+     repository gets the namespace `github` that a pin records. Nothing connects over
+     ssh.
+   - **`url."https://github.com/".insteadOf`** in the global git config, for `<alias>:`,
+     `git@<alias>:`, `ssh://<alias>/`, `ssh://git@<alias>/`, `git@github.com:` and
+     `ssh://git@github.com/`: the URLs of the manifest are fetched over https.
+   - **`credential.https://github.com.helper`** in the global git config answers for
+     github.com with `token`, from a file in `$RUNNER_TEMP/setup-flctl` that only the
+     runner's user reads.
+
+`actions/checkout` keeps its own credential for the repository it checked out; the
+action does not change it.
+
+## Requirements
+
+- `gh`, `git`, `tar` and `ssh` on the runner. GitHub-hosted runners have them.
+- A flctl release with a tarball for the runner. flctl's Linux tarballs are attached to
+  each release by its `Release Linux tarballs` workflow.
+
+## Versions
+
+Use a release tag of this repository (`@v1`). The `version` input chooses the flctl
+release, and is separate from it.

@@ -1,0 +1,50 @@
+name: Set up flctl
+description: >
+  Installs flctl and flci and lets git reach the repositories of a flctl workspace, so a
+  job can run `flctl ws …` on .flows/workspace.hcl and `flci workflow …` on
+  .flows/workflows.hcl.
+
+inputs:
+  version:
+    description: The flctl version to install, such as 0.16.0, or `latest` for the latest release.
+    default: latest
+  token:
+    description: >
+      A token that can read the contents of every repository of the workspace, and the
+      releases of `repository` unless `release-token` is given.
+    required: true
+  release-token:
+    description: A token that can read the releases of `repository`. Default, the `token` input.
+    default: ""
+  repository:
+    description: The GitHub repository whose releases hold the flctl and flci tarballs.
+    default: abx-ltd/rust.flctl-command
+  ssh-aliases:
+    description: >
+      The SSH host aliases that stand for github.com in the URLs of .flows/workspace.hcl
+      (`gh_abx` in `gh_abx:org/repo.git`), separated by spaces or commas. May be empty.
+    default: gh_abx
+  git-auth:
+    description: >
+      `true` sets git up so that `flctl ws` fetches the workspace's repositories with
+      `token`. `false` installs the binaries and leaves git alone.
+    default: "true"
+
+outputs:
+  version:
+    description: The version that was installed.
+    value: ${{ steps.setup.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: setup
+      shell: bash
+      env:
+        SETUP_FLCTL_VERSION: ${{ inputs.version }}
+        SETUP_FLCTL_TOKEN: ${{ inputs.token }}
+        SETUP_FLCTL_RELEASE_TOKEN: ${{ inputs.release-token }}
+        SETUP_FLCTL_REPOSITORY: ${{ inputs.repository }}
+        SETUP_FLCTL_SSH_ALIASES: ${{ inputs.ssh-aliases }}
+        SETUP_FLCTL_GIT_AUTH: ${{ inputs.git-auth }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"

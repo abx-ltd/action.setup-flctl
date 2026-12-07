@@ -1,0 +1,47 @@
+name: Test
+
+# Runs the action on each kind of runner it supports. It needs the secret FLCTL_TOKEN (a
+# token that can read the releases of the flctl repository), and a flctl release with a
+# tarball for the runner. Not on push: a run without the secret can only fail.
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The flctl version to install.
+        default: latest
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: flctl
+        uses: ./
+        with:
+          version: ${{ inputs.version || 'latest' }}
+          token: ${{ secrets.FLCTL_TOKEN }}
+      - name: The binaries are on PATH, at the version the action reports
+        env:
+          VERSION: ${{ steps.flctl.outputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(flctl --version)" = "flctl $VERSION"
+          test "$(flci --version)" = "flci $VERSION"
+          test -d "$STRATIFY_HOME"
+      - name: An alias URL is a github repository, fetched over https
+        run: |
+          set -euo pipefail
+          flctl ws resolve gh_abx:abx-ltd/example.git | tee resolved.txt
+          grep -q 'ws_namespace: *github$' resolved.txt
+          test "$(git ls-remote --get-url gh_abx:abx-ltd/example.git)" = "https://github.com/abx-ltd/example.git"
+          test "$(git ls-remote --get-url ssh://git@github.com/abx-ltd/example.git)" = "https://github.com/abx-ltd/example.git"
