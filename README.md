@@ -17,8 +17,8 @@ jobs:
         with:
           token: ${{ secrets.FLCTL_TOKEN }}
 
-      # .flows/workspace.hcl: mount the members at the commits of the newest pin.
-      - run: flctl ws switch @newest
+      # .flows/workspace.hcl: mount the members at the commits of the latest pin.
+      - run: flctl ws switch @latest
 
       # .flows/workflows.hcl: the project's flow. Install first what its methods need
       # (cargo for rust_tarball, npm for npm_package, …).
