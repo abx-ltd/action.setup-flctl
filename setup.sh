@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Set up flctl on a GitHub Actions runner. Run by action.yml; see README.md.
 #
-#   1. Install the flctl and flci binaries of a release, for this runner's platform.
+#   1. Install the flctl binary of a release, for this runner's platform.
 #   2. Give flctl a home it can write (STRATIFY_HOME), unless the job set one.
 #   3. Let git reach the repositories a flctl workspace lists (.flows/workspace.hcl):
 #      name the SSH host aliases its URLs use, send those URLs to https://github.com,
@@ -22,7 +22,7 @@ token=${SETUP_FLCTL_TOKEN:-}
 release_token=${SETUP_FLCTL_RELEASE_TOKEN:-}
 aliases=${SETUP_FLCTL_SSH_ALIASES:-}
 git_auth=${SETUP_FLCTL_GIT_AUTH:-true}
-tools="flctl flci"
+tools="flctl"
 
 [ -n "$release_token" ] || release_token=$token
 [ -n "$repository" ] || fail "repository is empty" "Set the repository input to the GitHub repository whose releases hold the flctl tarballs."
@@ -64,7 +64,7 @@ version=${version#v}
   fail "Not a version" "\`$version\` is not a flctl version. Use one such as 0.16.0, or latest."
 tag="releases/gh/$version"
 
-# --- the binaries ------------------------------------------------------------------------
+# --- the binary --------------------------------------------------------------------------
 
 for tool in $tools; do
   asset="$tool-$version-$triple.tar.gz"
