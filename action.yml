@@ -1,7 +1,7 @@
 name: Set up flctl
 description: >
-  Installs flctl and flci and lets git reach the repositories of a flctl workspace, so a
-  job can run `flctl ws …` on .flows/workspace.hcl and `flci workflow …` on
+  Installs flctl and lets git reach the repositories of a flctl workspace, so a job can
+  run `flctl ws …` on .flows/workspace.hcl and `flctl --yes workflow …` on
   .flows/workflows.hcl.
 
 inputs:
@@ -17,7 +17,9 @@ inputs:
     description: A token that can read the releases of `repository`. Default, the `token` input.
     default: ""
   repository:
-    description: The GitHub repository whose releases hold the flctl and flci tarballs.
+    description: >
+      The GitHub repository whose releases hold the flctl tarballs. One binary, flctl,
+      runs both `flctl ws …` and, in jobs, `flctl --yes workflow …`.
     default: abx-ltd/rust.flctl-command
   ssh-aliases:
     description: >
@@ -27,7 +29,7 @@ inputs:
   git-auth:
     description: >
       `true` sets git up so that `flctl ws` fetches the workspace's repositories with
-      `token`. `false` installs the binaries and leaves git alone.
+      `token`. `false` installs flctl and leaves git alone.
     default: "true"
 
 outputs:

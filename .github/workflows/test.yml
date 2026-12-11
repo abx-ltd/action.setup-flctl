@@ -30,13 +30,12 @@ jobs:
         with:
           version: ${{ inputs.version || 'latest' }}
           token: ${{ secrets.FLCTL_TOKEN }}
-      - name: The binaries are on PATH, at the version the action reports
+      - name: flctl is on PATH, at the version the action reports
         env:
           VERSION: ${{ steps.flctl.outputs.version }}
         run: |
           set -euo pipefail
           test "$(flctl --version)" = "flctl $VERSION"
-          test "$(flci --version)" = "flci $VERSION"
           test -d "$STRATIFY_HOME"
       - name: An alias URL is a github repository, fetched over https
         run: |
