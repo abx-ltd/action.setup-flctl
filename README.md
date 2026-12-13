@@ -71,7 +71,9 @@ not export the token to later steps.
    `releases/gh/<version>` of `repository`, with `gh`, and puts the `flctl` binary in
    `$RUNNER_TEMP/setup-flctl/bin`, which it adds to `PATH`. Runners: Linux and macOS,
    `x86_64` and `aarch64`. A release with no tarball for the runner fails the step and
-   lists what the release holds.
+   lists what the release holds. The tarball is checked against the release's
+   `<tarball>.sha256` (published from flctl 1.0): a mismatch fails the step, and nothing is
+   installed. A release with no checksum (before 1.0) gives a warning, and is installed.
 2. Sets **`STRATIFY_HOME`** to `$RUNNER_TEMP/setup-flctl/stratify` for the steps after
    it, unless the job already set one. flctl keeps its repository store there (for
    `worktree` members and thin checkouts) and its package checkouts; its default,
