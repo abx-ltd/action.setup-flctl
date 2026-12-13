@@ -41,7 +41,7 @@ instead: `flctl ws sync --no-update-workspace`. A repository with no
 | `repository` | `abx-ltd/rust.flctl-command` | The GitHub repository whose releases hold the tarballs. |
 | `ssh-aliases` | `gh_abx` | The SSH host aliases that stand for github.com in the URLs of `.flows/workspace.hcl` (`gh_abx` in `gh_abx:org/repo.git`), separated by spaces or commas. May be empty. |
 | `git-auth` | `true` | `false` installs flctl and leaves git alone. |
-| `require-checksum` | `true` | `false` also installs from a release that has no `<tarball>.sha256` (flctl before 1.0), with a warning. A tarball that does not match its `.sha256` is never installed. |
+| `require-checksum` | `auto` | `auto` requires the release's `<tarball>.sha256` from flctl 1.0.0 on, and installs a release before 1.0 (which has none) with a warning. `true` requires it for any version, `false` never. A tarball that does not match its `.sha256` is never installed. |
 
 ## Output
 
@@ -74,9 +74,9 @@ not export the token to later steps.
    `x86_64` and `aarch64`. A release with no tarball for the runner fails the step and
    lists what the release holds. The tarball is checked against the release's
    `<tarball>.sha256` (published from flctl 1.0). A mismatch fails the step, and so does a
-   release with no `.sha256`, or one the action cannot read; nothing is installed. flctl
-   0.20.0 and earlier have no checksums: to install one, set `require-checksum: false`, and
-   the step warns that the tarball is not verified.
+   `.sha256` the action cannot read; nothing is installed. A release of 1.0.0 or later with
+   no `.sha256` fails too. flctl 0.20.0 and earlier have no checksums: they install with a
+   warning that the tarball is not verified (`require-checksum: true` refuses them).
 2. Sets **`STRATIFY_HOME`** to `$RUNNER_TEMP/setup-flctl/stratify` for the steps after
    it, unless the job already set one. flctl keeps its repository store there (for
    `worktree` members and thin checkouts) and its package checkouts; its default,
@@ -105,8 +105,8 @@ action does not change it.
 - A flctl release with a tarball for the runner. flctl's Linux tarballs are attached to
   each release by its `Release Linux tarballs` workflow; flctl 0.15.1 and earlier have
   macOS tarballs only, so on a Linux runner pass a `version` that has them.
-- A flctl release with `.sha256` files (1.0 and later), or `require-checksum: false` for an
-  older one. While `latest` is a release before 1.0, the default fails the step.
+- For flctl 1.0.0 and later, a release with its `.sha256` files (flctl's release workflow
+  publishes them). Releases before 1.0 have none and install unverified, with a warning.
 - `flctl ws switch <PIN>` and `flctl --yes`, both in the example, are in the flctl
   releases after 0.15.1.
 

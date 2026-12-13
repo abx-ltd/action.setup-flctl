@@ -33,11 +33,11 @@ inputs:
     default: "true"
   require-checksum:
     description: >
-      `true` installs a tarball only when the release has its `.sha256` and the tarball
-      matches it. `false` also installs, with a warning, from a release that has no
-      `.sha256` (flctl before 1.0). A tarball that does not match its `.sha256` is never
-      installed.
-    default: "true"
+      `auto` requires the release's `.sha256` from flctl 1.0.0 on (flctl publishes one beside
+      each tarball from 1.0), and installs a release before 1.0, which has none, with a
+      warning. `true` requires it for any version; `false` never does. A tarball that does
+      not match its `.sha256` is never installed.
+    default: "auto"
 
 outputs:
   version:
