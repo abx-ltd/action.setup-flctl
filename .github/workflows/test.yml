@@ -1,8 +1,9 @@
 name: Test
 
-# Runs the action on each kind of runner it supports. It needs the secret FLCTL_TOKEN (a
-# token that can read the releases of the flctl repository), and a flctl release with a
-# tarball for the runner. Not on push: a run without the secret can only fail.
+# Runs the action on each kind of runner it supports. It needs a token that can read the
+# releases of the flctl repository: the secret FLCTL_TOKEN when the repository has one, else
+# the organization's ABX_GH_PAT. And a flctl release with a tarball for the runner. Not on
+# push: a run without a token can only fail.
 
 on:
   pull_request:
@@ -29,7 +30,7 @@ jobs:
         uses: ./
         with:
           version: ${{ inputs.version || 'latest' }}
-          token: ${{ secrets.FLCTL_TOKEN }}
+          token: ${{ secrets.FLCTL_TOKEN || secrets.ABX_GH_PAT }}
       - name: flctl is on PATH, at the version the action reports
         env:
           VERSION: ${{ steps.flctl.outputs.version }}

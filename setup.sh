@@ -75,6 +75,21 @@ for tool in $tools; do
       fail "No release $version" "Cannot read the release $tag of $repository. Check the version, and that the token can read the repository."
     fail "No $triple build of $version" "The release $tag of $repository has no $asset. It holds: ${attached:-nothing}."
   fi
+  # The checksum the release publishes beside it (`<asset>.sha256`, from flctl 1.0): a
+  # tarball that does not match is not installed. An older release has none: said, and used.
+  if GH_TOKEN=$release_token gh release download "$tag" --repo "$repository" \
+    --pattern "$asset.sha256" --dir "$home/download" --clobber 2>/dev/null; then
+    expected=$(awk '{print $1; exit}' "$home/download/$asset.sha256")
+    if command -v sha256sum >/dev/null; then
+      actual=$(sha256sum "$home/download/$asset" | awk '{print $1}')
+    else
+      actual=$(shasum -a 256 "$home/download/$asset" | awk '{print $1}')
+    fi
+    [ -n "$expected" ] && [ "$expected" = "$actual" ] ||
+      fail "Checksum mismatch" "$asset has sha256 $actual; the release's $asset.sha256 says ${expected:-nothing}. Nothing was installed."
+  else
+    echo "::warning title=No checksum::The release $tag has no $asset.sha256 (releases before flctl 1.0): $asset is not verified."
+  fi
   # Only the binary, whatever else the tarball holds.
   tar -xzf "$home/download/$asset" -C "$home/bin" "$tool" ||
     fail "Unexpected tarball" "$asset does not hold $tool at its top."
