@@ -22,9 +22,14 @@ token=${SETUP_FLCTL_TOKEN:-}
 release_token=${SETUP_FLCTL_RELEASE_TOKEN:-}
 aliases=${SETUP_FLCTL_SSH_ALIASES:-}
 git_auth=${SETUP_FLCTL_GIT_AUTH:-true}
+require_checksum=${SETUP_FLCTL_REQUIRE_CHECKSUM:-auto}
 tools="flctl"
 
 [ -n "$release_token" ] || release_token=$token
+case "$require_checksum" in
+  auto | true | false) ;;
+  *) fail "Not auto, true or false" "require-checksum is \`$require_checksum\`: write auto, true or false." ;;
+esac
 [ -n "$repository" ] || fail "repository is empty" "Set the repository input to the GitHub repository whose releases hold the flctl tarballs."
 [ -n "$release_token" ] || fail "token is not set" "Pass a token that can read the releases of $repository (the token input, or release-token)."
 : "${RUNNER_TEMP:?RUNNER_TEMP is not set: this script runs on a GitHub Actions runner}"
@@ -63,6 +68,11 @@ version=${version#v}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
   fail "Not a version" "\`$version\` is not a flctl version. Use one such as 0.16.0, or latest."
 tag="releases/gh/$version"
+# auto: flctl publishes a `.sha256` beside each tarball from 1.0 on (its release fails without
+# one), so from 1.0.0 (an rc of 1.0 too) a missing one is refused; before 1.0 none has one.
+if [ "$require_checksum" = auto ]; then
+  if [ "${version%%.*}" -ge 1 ]; then require_checksum=true; else require_checksum=false; fi
+fi
 
 # --- the binary --------------------------------------------------------------------------
 
@@ -76,19 +86,31 @@ for tool in $tools; do
     fail "No $triple build of $version" "The release $tag of $repository has no $asset. It holds: ${attached:-nothing}."
   fi
   # The checksum the release publishes beside it (`<asset>.sha256`, from flctl 1.0): a
-  # tarball that does not match is not installed. An older release has none: said, and used.
+  # tarball is installed only when it matches. A release with no checksum is refused when
+  # require-checksum is true (auto: from 1.0.0 on), and installed with a warning otherwise.
+  sum="$asset.sha256"
   if GH_TOKEN=$release_token gh release download "$tag" --repo "$repository" \
-    --pattern "$asset.sha256" --dir "$home/download" --clobber 2>/dev/null; then
-    expected=$(awk '{print $1; exit}' "$home/download/$asset.sha256")
+    --pattern "$sum" --dir "$home/download" --clobber 2>/dev/null; then
+    expected=$(awk '{print tolower($1); exit}' "$home/download/$sum" 2>/dev/null) || expected=""
+    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] ||
+      fail "Unreadable checksum" "The release $tag has $sum, but it does not start with a sha256 (64 hex digits), so $asset cannot be verified. Nothing was installed."
     if command -v sha256sum >/dev/null; then
       actual=$(sha256sum "$home/download/$asset" | awk '{print $1}')
     else
       actual=$(shasum -a 256 "$home/download/$asset" | awk '{print $1}')
     fi
-    [ -n "$expected" ] && [ "$expected" = "$actual" ] ||
-      fail "Checksum mismatch" "$asset has sha256 $actual; the release's $asset.sha256 says ${expected:-nothing}. Nothing was installed."
+    [ "$expected" = "$actual" ] ||
+      fail "Checksum mismatch" "$asset has sha256 $actual; the release's $sum says $expected. Nothing was installed."
   else
-    echo "::warning title=No checksum::The release $tag has no $asset.sha256 (releases before flctl 1.0): $asset is not verified."
+    attached=$(GH_TOKEN=$release_token gh release view "$tag" --repo "$repository" \
+      --json assets --jq '.assets[].name' 2>/dev/null) ||
+      fail "Unreadable checksum" "Cannot download $sum from the release $tag of $repository, nor list its assets, so $asset cannot be verified. Nothing was installed."
+    if grep -qxF -- "$sum" <<<"$attached"; then
+      fail "Unreadable checksum" "The release $tag has $sum, but it could not be downloaded, so $asset cannot be verified. Nothing was installed."
+    elif [ "$require_checksum" = true ]; then
+      fail "No checksum" "The release $tag of $repository has no $sum, so $asset cannot be verified. Nothing was installed. flctl publishes a checksum beside each tarball from 1.0 on; for a release before 1.0, require-checksum auto or false installs it unverified."
+    fi
+    echo "::warning title=No checksum::The release $tag has no $sum (flctl before 1.0 publishes none): $asset is installed unverified."
   fi
   # Only the binary, whatever else the tarball holds.
   tar -xzf "$home/download/$asset" -C "$home/bin" "$tool" ||

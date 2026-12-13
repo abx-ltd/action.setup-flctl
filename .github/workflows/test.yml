@@ -26,6 +26,27 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
+      # flctl 0.20.0 has no .sha256 files: the default refuses it.
+      - id: unverified
+        uses: ./
+        continue-on-error: true
+        with:
+          version: 0.20.0
+          token: ${{ secrets.FLCTL_TOKEN || secrets.ABX_GH_PAT }}
+          git-auth: "false"
+          require-checksum: "true"
+      - name: With require-checksum true, a release with no checksum is not installed
+        env:
+          OUTCOME: ${{ steps.unverified.outcome }}
+        run: |
+          set -euo pipefail
+          test "$OUTCOME" = failure
+          if command -v flctl; then
+            echo "flctl was installed from a release with no checksum"
+            exit 1
+          fi
+      # The default (auto) installs a release before 1.0 with a warning, and checks one of
+      # 1.0 or later, which must have its .sha256.
       - id: flctl
         uses: ./
         with:

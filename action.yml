@@ -31,6 +31,13 @@ inputs:
       `true` sets git up so that `flctl ws` fetches the workspace's repositories with
       `token`. `false` installs flctl and leaves git alone.
     default: "true"
+  require-checksum:
+    description: >
+      `auto` requires the release's `.sha256` from flctl 1.0.0 on (flctl publishes one beside
+      each tarball from 1.0), and installs a release before 1.0, which has none, with a
+      warning. `true` requires it for any version; `false` never does. A tarball that does
+      not match its `.sha256` is never installed.
+    default: "auto"
 
 outputs:
   version:
@@ -49,4 +56,5 @@ runs:
         SETUP_FLCTL_REPOSITORY: ${{ inputs.repository }}
         SETUP_FLCTL_SSH_ALIASES: ${{ inputs.ssh-aliases }}
         SETUP_FLCTL_GIT_AUTH: ${{ inputs.git-auth }}
+        SETUP_FLCTL_REQUIRE_CHECKSUM: ${{ inputs.require-checksum }}
       run: bash "$GITHUB_ACTION_PATH/setup.sh"
