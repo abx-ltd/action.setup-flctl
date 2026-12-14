@@ -63,11 +63,17 @@ if [ "$version" = latest ]; then
     fail "No latest release" "Cannot read the latest release of $repository. Check that the token can read it."
   version=$tag
 fi
+version=${version#release/flctl/}
 version=${version#releases/gh/}
 version=${version#v}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
   fail "Not a version" "\`$version\` is not a flctl version. Use one such as 0.16.0, or latest."
-tag="releases/gh/$version"
+# flctl tags a release release/flctl/<version> from 1.0.0-rc.7 on; the releases before it
+# keep their tag releases/gh/<version>.
+tag="release/flctl/$version"
+if ! GH_TOKEN=$release_token gh release view "$tag" --repo "$repository" --json tagName >/dev/null 2>&1; then
+  tag="releases/gh/$version"
+fi
 # auto: flctl publishes a `.sha256` beside each tarball from 1.0 on (its release fails without
 # one), so from 1.0.0 (an rc of 1.0 too) a missing one is refused; before 1.0 none has one.
 if [ "$require_checksum" = auto ]; then

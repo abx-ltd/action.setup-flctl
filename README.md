@@ -69,7 +69,8 @@ not export the token to later steps.
 ## What it does on the runner
 
 1. Downloads `flctl-<version>-<arch>-<os>.tar.gz` from the release
-   `releases/gh/<version>` of `repository`, with `gh`, and puts the `flctl` binary in
+   `release/flctl/<version>` of `repository` (`releases/gh/<version>` for a release before
+   1.0.0-rc.7), with `gh`, and puts the `flctl` binary in
    `$RUNNER_TEMP/setup-flctl/bin`, which it adds to `PATH`. Runners: Linux and macOS,
    `x86_64` and `aarch64`. A release with no tarball for the runner fails the step and
    lists what the release holds. The tarball is checked against the release's
