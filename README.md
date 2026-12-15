@@ -18,13 +18,26 @@ jobs:
           token: ${{ secrets.FLCTL_TOKEN }}
 
       # .flows/workspace.hcl: mount the members at the commits of the latest pin.
-      - run: flctl ws switch @latest
+      - run: flctl ws switch ~latest
 
       # .flows/workflows.hcl: the project's flow. Install first what its methods need
       # (cargo for rust_tarball, npm for npm_package, …).
       - uses: dtolnay/rust-toolchain@stable
       - run: flctl --yes workflow validate --all
       - run: flctl --yes workflow build --all
+```
+
+`~latest` is the pin written last, of `.flows/releases/` and `.flows/pins/`. It is the name
+since flctl 1.0.0 (and its release candidates after `rc.5`); **an older flctl calls it
+`@latest`**, and each refuses the other's name. A job that installs one with `version:`
+writes the name that version takes:
+
+```yaml
+      - uses: abx-ltd/action.setup-flctl@v1
+        with:
+          token: ${{ secrets.FLCTL_TOKEN }}
+          version: 0.20.0
+      - run: flctl ws switch @latest
 ```
 
 A workspace with no pin in `.flows/pins/` mounts its members at the head of their branches
@@ -109,7 +122,7 @@ action does not change it.
 - For flctl 1.0.0 and later, a release with its `.sha256` files (flctl's release workflow
   publishes them). Releases before 1.0 have none and install unverified, with a warning.
 - `flctl ws switch <PIN>` and `flctl --yes`, both in the example, are in the flctl
-  releases after 0.15.1.
+  releases after 0.15.1; `~latest` is in flctl 1.0.0 and later (`@latest` before).
 
 ## Versions
 
