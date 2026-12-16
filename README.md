@@ -40,7 +40,7 @@ writes the name that version takes:
       - run: flctl ws switch @latest
 ```
 
-A workspace with no pin in `.flows/pins/` mounts its members at the head of their branches
+A workspace with no pin in `.flows/releases/` or `.flows/pins/` mounts its members at the head of their branches
 instead: `flctl ws sync --no-update-workspace`. A repository with no
 `.flows/workspace.hcl` skips that step.
 
@@ -49,7 +49,7 @@ instead: `flctl ws sync --no-update-workspace`. A repository with no
 | Input | Default | Meaning |
 |-------|---------|---------|
 | `token` | required | A token that can read the contents of every repository of the workspace, and the releases of `repository` unless `release-token` is given. |
-| `version` | `latest` | The flctl version to install, such as `0.16.0`, or `latest` for the latest release. |
+| `version` | `latest` | The flctl version to install, such as `1.0.2`, or `latest` for the latest release. |
 | `release-token` | the `token` input | A token that can read the releases of `repository`. |
 | `repository` | `abx-ltd/rust.flctl-command` | The GitHub repository whose releases hold the tarballs. |
 | `ssh-aliases` | `gh_abx` | The SSH host aliases that stand for github.com in the URLs of `.flows/workspace.hcl` (`gh_abx` in `gh_abx:org/repo.git`), separated by spaces or commas. May be empty. |
@@ -95,30 +95,51 @@ not export the token to later steps.
    it, unless the job already set one. flctl keeps its repository store there (for
    `worktree` members and thin checkouts) and its package checkouts; its default,
    `/private/stratify`, is not a folder a runner's user can create.
-3. With `git-auth`:
-   - **`~/.ssh/config`** gets `Host <alias>` / `HostName github.com` for each alias of
-     `ssh-aliases`. flctl asks `ssh -G` which host an alias stands for, so that a
-     repository gets the namespace `github` that a pin records. Nothing connects over
-     ssh.
-   - **`url."https://github.com/".insteadOf`** in the global git config, for `<alias>:`,
-     `git@<alias>:`, `ssh://<alias>/`, `ssh://git@<alias>/`, `git@github.com:` and
-     `ssh://git@github.com/`: the URLs of the manifest are fetched over https.
-   - **`credential.https://github.com.helper`** in the global git config answers for
-     github.com with `token`, from a file in `$RUNNER_TEMP/setup-flctl` that only the
-     runner's user reads.
+3. With `git-auth`, for the rest of the job only. Everything is in
+   `$RUNNER_TEMP/setup-flctl`, which the runner empties after the job; the runner's
+   `~/.gitconfig` and `~/.ssh/config` are read, never written, so a self-hosted runner's
+   later jobs, of any repository, find git and ssh as they were.
+   - **A global git config of the job's own**: `GIT_CONFIG_GLOBAL` points the later steps
+     at `$RUNNER_TEMP/setup-flctl/gitconfig`, which includes the runner's (`~/.gitconfig`
+     and `~/.config/git/config`, or the file `GIT_CONFIG_GLOBAL` named before) and adds:
+     - **`url."https://github.com/".insteadOf`** for `<alias>:`, `git@<alias>:`,
+       `ssh://<alias>/`, `ssh://git@<alias>/`, `git@github.com:` and
+       `ssh://git@github.com/`: the URLs of the manifest are fetched over https;
+     - **`credential.https://github.com.helper`**, which answers for github.com with
+       `token`, from a file only the runner's user reads. An empty helper before it drops,
+       for this job, the helpers the runner's config has for github.com.
+     A step that runs `git config --global` writes to that file too, for the job alone.
+   - **An SSH config of the job's own**, with `Host <alias>` / `HostName github.com` for
+     each alias of `ssh-aliases`. flctl asks `ssh -G` which host an alias stands for, so
+     that a repository gets the namespace `github` that a pin records; nothing connects over
+     ssh. An `ssh` in `$RUNNER_TEMP/setup-flctl/bin`, on `PATH`, runs the runner's ssh with
+     `-F` on that config, which includes `~/.ssh/config` first (where it names an alias
+     already, its `HostName` wins) and the system's last. A `-F` of a later step's own
+     comes after it, and wins.
+   Git 2.32 or later reads `GIT_CONFIG_GLOBAL`.
 
 `actions/checkout` keeps its own credential for the repository it checked out; the
 action does not change it.
+
+Before this release the action wrote the rewrites and the helper into the runner's global
+git config, and the aliases into `~/.ssh/config`, where a self-hosted runner kept them for
+every later job: HTTPS git lost the runner's own credential for github.com (the helper
+pointed at a file gone with the job), and SSH URLs of github.com went to https. Remove them
+from such a runner by hand: the `url.https://github.com/.insteadOf` and
+`credential.https://github.com.helper` entries of `~/.gitconfig`, and the `Host` blocks the
+action appended to `~/.ssh/config`.
 
 ## Requirements
 
 - A workflow in a repository of the `abx-ltd` organization. This repository is private,
   and its **Settings → Actions → General → Access** lets the organization's repositories
   use it; a repository outside the organization cannot.
-- `gh`, `git`, `tar` and `ssh` on the runner. GitHub-hosted runners have them.
-- A flctl release with a tarball for the runner. flctl's Linux tarballs are attached to
-  each release by its `Release Linux tarballs` workflow; flctl 0.15.1 and earlier have
-  macOS tarballs only, so on a Linux runner pass a `version` that has them.
+- `gh`, `git` (2.32 or later, with `git-auth`), `tar` and `ssh` on the runner. GitHub-hosted
+  runners have them.
+- A flctl release with a tarball for the runner. flctl's release workflow (`release.yml`)
+  attaches one for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` to each release; the
+  Linux ones need glibc 2.39 (Ubuntu 24.04) or newer, so not `ubuntu-22.04`. There is none
+  for an Intel macOS runner, and flctl 0.15.1 and earlier have macOS tarballs only.
 - For flctl 1.0.0 and later, a release with its `.sha256` files (flctl's release workflow
   publishes them). Releases before 1.0 have none and install unverified, with a warning.
 - `flctl ws switch <PIN>` and `flctl --yes`, both in the example, are in the flctl

@@ -5,7 +5,8 @@
 #   2. Give flctl a home it can write (STRATIFY_HOME), unless the job set one.
 #   3. Let git reach the repositories a flctl workspace lists (.flows/workspace.hcl):
 #      name the SSH host aliases its URLs use, send those URLs to https://github.com,
-#      and answer for github.com with the token.
+#      and answer for github.com with the token. For this job only: the runner's
+#      ~/.gitconfig and ~/.ssh/config are not written.
 #
 # Inputs arrive as SETUP_FLCTL_* variables (not FLCTL_*, which flctl itself reads).
 
@@ -150,27 +151,75 @@ if [ "$git_auth" != true ]; then
 fi
 [ -n "$token" ] || fail "token is not set" "Pass a token that can read the repositories of the workspace, or set git-auth to false."
 
+# Nothing here outlives the job. A self-hosted runner keeps its home between jobs, and every
+# job of every repository on it would otherwise inherit what this step wrote there. So the
+# runner's ~/.gitconfig and ~/.ssh/config are read, never written:
+#
+#   - git reads a global config of the job's own, $home/gitconfig (GIT_CONFIG_GLOBAL, for the
+#     steps after this one), which includes the user's (or the one the job set) and adds the
+#     rewrites and the credential helper below;
+#   - `ssh` on PATH, in $home/bin, runs the real ssh with an SSH config of the job's own,
+#     $home/ssh_config, which includes the user's and the system's and names the aliases.
+#
+# Both are in RUNNER_TEMP, which the runner empties after the job.
+
+gitconfig="$home/gitconfig"
+if [ "${GIT_CONFIG_GLOBAL:-}" != "$gitconfig" ]; then
+  (umask 077 && : >"$gitconfig")
+  if [ -n "${GIT_CONFIG_GLOBAL:-}" ]; then
+    git config --file "$gitconfig" --add include.path "$GIT_CONFIG_GLOBAL"
+  else
+    # The two files git reads as the global config, in its order. A missing one is skipped.
+    git config --file "$gitconfig" --add include.path "${XDG_CONFIG_HOME:-$HOME/.config}/git/config"
+    git config --file "$gitconfig" --add include.path "$HOME/.gitconfig"
+  fi
+  echo "GIT_CONFIG_GLOBAL=$gitconfig" >>"$GITHUB_ENV"
+fi
+# Run again in the same job, the action adds to the file it wrote: it includes the user's
+# config once.
+
 # A URL of the manifest is sent to https://github.com, where the token answers.
 rewrite() {
   local key="url.https://github.com/.insteadOf"
-  git config --global --get-all "$key" | grep -qxF -- "$1" || git config --global --add "$key" "$1"
+  git config --file "$gitconfig" --get-all "$key" | grep -qxF -- "$1" ||
+    git config --file "$gitconfig" --add "$key" "$1"
 }
 
-# `Host <alias>` in ~/.ssh/config, so that `ssh -G <alias>` says github.com: flctl asks it
-# which host an alias stands for, to give the repository the namespace `github` that pins
-# record. Nothing connects over ssh.
+# `Host <alias>` in the job's SSH config, so that `ssh -G <alias>` says github.com: flctl asks
+# it which host an alias stands for, to give the repository the namespace `github` that pins
+# record. Nothing connects over ssh. The user's config comes first: where it names the alias
+# already, ssh takes its HostName, as it did when the action wrote ~/.ssh/config.
+ssh_config="$home/ssh_config"
+real_ssh=""
+IFS=: read -ra path_dirs <<<"$PATH"
+for dir in "${path_dirs[@]}"; do
+  if [ -n "$dir" ] && [ "$dir" != "$home/bin" ] && [ -f "$dir/ssh" ] && [ -x "$dir/ssh" ]; then
+    real_ssh="$dir/ssh"
+    break
+  fi
+done
+[ -n "$real_ssh" ] || fail "ssh is not installed" "flctl asks ssh which host an SSH alias stands for. Install the OpenSSH client on this runner."
+if [ ! -f "$ssh_config" ]; then
+  (umask 077 && printf 'Include %s/.ssh/config\n' "$HOME" >"$ssh_config")
+fi
+# Last, so the system's config applies after the user's and the aliases, as without -F.
+# `Match all`: an Include after a Host block would apply to that host alone.
+finish_ssh_config() {
+  printf 'Match all\nInclude /etc/ssh/ssh_config\n' >>"$ssh_config"
+}
 name_alias() {
-  local config="$HOME/.ssh/config"
-  mkdir -p "$HOME/.ssh"
-  chmod 700 "$HOME/.ssh"
-  if [ -f "$config" ] && awk -v alias="$1" '
+  if awk -v alias="$1" '
       tolower($1) == "host" { for (i = 2; i <= NF; i++) if ($i == alias) found = 1 }
-      END { exit !found }' "$config"; then
+      END { exit !found }' "$ssh_config"; then
     return
   fi
-  printf '\nHost %s\n    HostName github.com\n    User git\n' "$1" >>"$config"
-  chmod 600 "$config"
+  printf 'Host %s\n    HostName github.com\n    User git\n' "$1" >>"$ssh_config"
 }
+# Drop a `Match all` / Include left by an earlier run in the job, to add aliases before it.
+if grep -qx 'Match all' "$ssh_config"; then
+  sed -n '/^Match all$/q;p' "$ssh_config" >"$ssh_config.new"
+  mv "$ssh_config.new" "$ssh_config"
+fi
 
 for alias in ${aliases//,/ }; do
   [[ "$alias" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
@@ -183,15 +232,26 @@ for alias in ${aliases//,/ }; do
 done
 rewrite "git@github.com:"
 rewrite "ssh://git@github.com/"
+finish_ssh_config
+chmod 600 "$ssh_config"
+# The real ssh, with the job's config. A -F of the command line comes after it, and wins.
+(
+  umask 077
+  printf '#!/usr/bin/env bash\n# setup-flctl: ssh with this job'"'"'s SSH config (see setup.sh).\nexec %q -F %q "$@"\n' \
+    "$real_ssh" "$ssh_config" >"$home/bin/ssh"
+)
+chmod 700 "$home/bin/ssh"
 
 # The token, in a file only this user reads. The empty value first drops any helper the
-# runner already has for github.com, so that this one answers.
+# runner already has for github.com (in the configs read before this one), so that this one
+# answers.
 credentials="$home/git-credentials"
 (
   umask 077
   printf 'https://x-access-token:%s@github.com\n' "$token" >"$credentials"
 )
-git config --global --replace-all credential.https://github.com.helper ""
-git config --global --add credential.https://github.com.helper "store --file='$credentials'"
+git config --file "$gitconfig" --unset-all credential.https://github.com.helper || true
+git config --file "$gitconfig" --add credential.https://github.com.helper ""
+git config --file "$gitconfig" --add credential.https://github.com.helper "store --file='$credentials'"
 
-echo "git reaches github.com with the token; host aliases: ${aliases:-none}."
+echo "git reaches github.com with the token, for this job only; host aliases: ${aliases:-none}."

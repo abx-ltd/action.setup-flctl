@@ -6,7 +6,7 @@ description: >
 
 inputs:
   version:
-    description: The flctl version to install, such as 0.16.0, or `latest` for the latest release.
+    description: The flctl version to install, such as 1.0.2, or `latest` for the latest release.
     default: latest
   token:
     description: >
@@ -28,8 +28,10 @@ inputs:
     default: gh_abx
   git-auth:
     description: >
-      `true` sets git up so that `flctl ws` fetches the workspace's repositories with
-      `token`. `false` installs flctl and leaves git alone.
+      `true` sets git up, for the rest of the job only, so that `flctl ws` fetches the
+      workspace's repositories with `token`: a global git config and an SSH config of the
+      job's own, in RUNNER_TEMP. The runner's ~/.gitconfig and ~/.ssh/config are not
+      written. `false` installs flctl and leaves git alone.
     default: "true"
   require-checksum:
     description: >
