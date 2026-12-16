@@ -6,7 +6,7 @@ description: >
 
 inputs:
   version:
-    description: The flctl version to install, such as 0.16.0, or `latest` for the latest release.
+    description: The flctl version to install, such as 1.0.2, or `latest` for the latest release.
     default: latest
   token:
     description: >

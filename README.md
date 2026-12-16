@@ -40,7 +40,7 @@ writes the name that version takes:
       - run: flctl ws switch @latest
 ```
 
-A workspace with no pin in `.flows/pins/` mounts its members at the head of their branches
+A workspace with no pin in `.flows/releases/` or `.flows/pins/` mounts its members at the head of their branches
 instead: `flctl ws sync --no-update-workspace`. A repository with no
 `.flows/workspace.hcl` skips that step.
 
@@ -49,7 +49,7 @@ instead: `flctl ws sync --no-update-workspace`. A repository with no
 | Input | Default | Meaning |
 |-------|---------|---------|
 | `token` | required | A token that can read the contents of every repository of the workspace, and the releases of `repository` unless `release-token` is given. |
-| `version` | `latest` | The flctl version to install, such as `0.16.0`, or `latest` for the latest release. |
+| `version` | `latest` | The flctl version to install, such as `1.0.2`, or `latest` for the latest release. |
 | `release-token` | the `token` input | A token that can read the releases of `repository`. |
 | `repository` | `abx-ltd/rust.flctl-command` | The GitHub repository whose releases hold the tarballs. |
 | `ssh-aliases` | `gh_abx` | The SSH host aliases that stand for github.com in the URLs of `.flows/workspace.hcl` (`gh_abx` in `gh_abx:org/repo.git`), separated by spaces or commas. May be empty. |
@@ -116,9 +116,10 @@ action does not change it.
   and its **Settings → Actions → General → Access** lets the organization's repositories
   use it; a repository outside the organization cannot.
 - `gh`, `git`, `tar` and `ssh` on the runner. GitHub-hosted runners have them.
-- A flctl release with a tarball for the runner. flctl's Linux tarballs are attached to
-  each release by its `Release Linux tarballs` workflow; flctl 0.15.1 and earlier have
-  macOS tarballs only, so on a Linux runner pass a `version` that has them.
+- A flctl release with a tarball for the runner. flctl's release workflow (`release.yml`)
+  attaches one for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` to each release; the
+  Linux ones need glibc 2.39 (Ubuntu 24.04) or newer, so not `ubuntu-22.04`. There is none
+  for an Intel macOS runner, and flctl 0.15.1 and earlier have macOS tarballs only.
 - For flctl 1.0.0 and later, a release with its `.sha256` files (flctl's release workflow
   publishes them). Releases before 1.0 have none and install unverified, with a warning.
 - `flctl ws switch <PIN>` and `flctl --yes`, both in the example, are in the flctl

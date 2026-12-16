@@ -46,6 +46,23 @@ jobs:
             echo "flctl was installed from a release with no checksum"
             exit 1
           fi
+      # A 1.x release, whatever `latest` is: its .sha256 is required and checked (auto).
+      - id: pinned
+        uses: ./
+        with:
+          version: 1.0.2
+          token: ${{ secrets.FLCTL_TOKEN || secrets.ABX_GH_PAT }}
+          git-auth: "false"
+      - name: The 1.x release is installed, checked against its .sha256
+        env:
+          VERSION: ${{ steps.pinned.outputs.version }}
+        run: |
+          set -euo pipefail
+          test "$VERSION" = 1.0.2
+          got=$(flctl --version)
+          echo "$got"
+          # flctl 1.0 prints `flctl 1.0.2 (<commit> <date>)`, an older one `flctl 0.20.0`.
+          [[ $got =~ ^flctl\ 1\.0\.2\ \( ]]
       # The default (auto) installs a release before 1.0 with a warning, and checks one of
       # 1.0 or later, which must have its .sha256.
       - id: flctl
@@ -58,7 +75,9 @@ jobs:
           VERSION: ${{ steps.flctl.outputs.version }}
         run: |
           set -euo pipefail
-          test "$(flctl --version)" = "flctl $VERSION"
+          got=$(flctl --version)
+          echo "$got"
+          [[ $got =~ ^flctl\ ${VERSION//./\\.}(\ \(|$) ]]
           test -d "$STRATIFY_HOME"
       - name: An alias URL is a github repository, fetched over https
         run: |
