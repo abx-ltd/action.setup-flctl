@@ -18,6 +18,14 @@ permissions:
   contents: read
 
 jobs:
+  # Which release `version: 1` or `1.0` picks, against a made-up release list. No token.
+  lines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash test/newest-on-line.sh
+
   setup:
     strategy:
       fail-fast: false
@@ -63,6 +71,34 @@ jobs:
           echo "$got"
           # flctl 1.0 prints `flctl 1.0.2 (<commit> <date>)`, an older one `flctl 0.20.0`.
           [[ $got =~ ^flctl\ 1\.0\.2\ \( ]]
+      # No version: the newest flctl 1.x, without a label, whatever `latest` is.
+      - id: default
+        uses: ./
+        with:
+          token: ${{ secrets.FLCTL_TOKEN || secrets.ABX_GH_PAT }}
+          git-auth: "false"
+      - name: With no version, the newest flctl 1.x is installed
+        env:
+          VERSION: ${{ steps.default.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "$VERSION"
+          [[ $VERSION =~ ^1\.[0-9]+\.[0-9]+$ ]]
+          [[ $(flctl --version) =~ ^flctl\ ${VERSION//./\\.}\ \( ]]
+      # A major.minor line.
+      - id: line
+        uses: ./
+        with:
+          version: "1.0"
+          token: ${{ secrets.FLCTL_TOKEN || secrets.ABX_GH_PAT }}
+          git-auth: "false"
+      - name: With version 1.0, the newest flctl 1.0.x is installed
+        env:
+          VERSION: ${{ steps.line.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "$VERSION"
+          [[ $VERSION =~ ^1\.0\.[0-9]+$ ]]
       # What the job's git and ssh read before the action: the action must leave it as it is.
       - name: Record the runner's git and SSH config
         run: |

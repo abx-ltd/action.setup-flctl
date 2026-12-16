@@ -6,8 +6,12 @@ description: >
 
 inputs:
   version:
-    description: The flctl version to install, such as 1.0.2, or `latest` for the latest release.
-    default: latest
+    description: >
+      The flctl version to install: an exact one, such as 1.0.2; a line, `1` or `1.0`, for
+      the newest release on it (a pre-release or a release withdrawn by
+      `flctl release rollback` does not count); or `latest` for the latest release, whatever
+      its major. Default `1`: `@v1` of this action stays on flctl 1.x.
+    default: "1"
   token:
     description: >
       A token that can read the contents of every repository of the workspace, and the

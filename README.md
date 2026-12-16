@@ -49,7 +49,7 @@ instead: `flctl ws sync --no-update-workspace`. A repository with no
 | Input | Default | Meaning |
 |-------|---------|---------|
 | `token` | required | A token that can read the contents of every repository of the workspace, and the releases of `repository` unless `release-token` is given. |
-| `version` | `latest` | The flctl version to install, such as `1.0.2`, or `latest` for the latest release. |
+| `version` | `1` | The flctl version to install: an exact one, such as `1.0.2`; a line, `1` or `1.0`, for the newest release on it; or `latest` for the latest release, whatever its major. See [The flctl version](#the-flctl-version). |
 | `release-token` | the `token` input | A token that can read the releases of `repository`. |
 | `repository` | `abx-ltd/rust.flctl-command` | The GitHub repository whose releases hold the tarballs. |
 | `ssh-aliases` | `gh_abx` | The SSH host aliases that stand for github.com in the URLs of `.flows/workspace.hcl` (`gh_abx` in `gh_abx:org/repo.git`), separated by spaces or commas. May be empty. |
@@ -74,6 +74,26 @@ installation token, with **Contents: read** on
 
 Store it as a secret (`FLCTL_TOKEN` above). When two tokens are simpler, `release-token`
 reads the releases and `token` reads the workspace.
+
+## The flctl version
+
+`version` takes
+
+- **a line**, `1` or `1.0`: the newest release on it, `1.x.y` or `1.0.y`. A pre-release
+  (a version with a label, such as `2.0.0-rc.1`), a draft and a release that
+  `flctl release rollback` withdrew (its title ends in `(withdrawn)`) do not count. The
+  default is `1`.
+- **an exact version**, such as `1.0.2` or `2.0.0-rc.1`, a pre-release too. `release/flctl/1.0.2`
+  and `v1.0.2` name it as well.
+- **`latest`**: the release GitHub marks latest, whatever its major. When flctl 2.0.0 is
+  published, `latest` is flctl 2: a job that wants it on purpose writes it.
+
+flctl 2 changes what some commands and files mean (flctl's migrations 111 to 115), so
+`@v1` of this action installs flctl 1.x unless a job asks for another: a job with no
+`version` stays on 1.x when flctl 2 comes out, and gets each 1.x fix. A job moves to flctl 2
+by writing `version: 2` (or `latest`) once flctl 2.0.0 is out.
+
+The action's output `version` is the exact version it installed.
 
 A step that publishes (`flctl --yes workflow distribute …` with `gh_release`,
 `homebrew_oci` or `gh_npm`) runs `gh`: give that step `GH_TOKEN` itself. The action does
@@ -149,4 +169,6 @@ action appended to `~/.ssh/config`.
 
 `@v1` is the latest `v1.x.y` release of this action, and moves to each one; `@v1.0.0`, or
 a commit, stays where it is. A change that breaks a workflow comes as `v2`. The `version`
-input chooses the flctl release, and is separate from it.
+input chooses the flctl release, and is separate from it, but its default is not: `@v1`
+installs flctl 1.x when a job gives no `version`, and a `v2` of this action, made with
+flctl 2, will install flctl 2.x by default. Up to v1.3.0 the default was `latest`.

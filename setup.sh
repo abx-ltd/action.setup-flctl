@@ -17,7 +17,7 @@ fail() {
   exit 1
 }
 
-version=${SETUP_FLCTL_VERSION:-latest}
+version=${SETUP_FLCTL_VERSION:-1}
 repository=${SETUP_FLCTL_REPOSITORY:-}
 token=${SETUP_FLCTL_TOKEN:-}
 release_token=${SETUP_FLCTL_RELEASE_TOKEN:-}
@@ -67,8 +67,20 @@ fi
 version=${version#release/flctl/}
 version=${version#releases/gh/}
 version=${version#v}
+# A line, `1` or `1.0`: the newest release on it, with no label, that is not withdrawn.
+if [[ "$version" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+  line=$version
+  releases=$(GH_TOKEN=$release_token gh release list --repo "$repository" --limit 1000 \
+    --json tagName,isDraft,isPrerelease,name \
+    --jq '.[] | [.tagName, (.isDraft | tostring), (.isPrerelease | tostring), .name] | join("\t")') ||
+    fail "No releases" "Cannot list the releases of $repository to find the newest $line.x. Check that the token can read them."
+  version=$(bash "$(dirname "${BASH_SOURCE[0]}")/newest-on-line.sh" "$line" <<<"$releases")
+  [ -n "$version" ] ||
+    fail "No release of $line.x" "$repository has no release $line.x that counts: a pre-release (a version with a label, such as 2.0.0-rc.1), a draft and a release withdrawn by \`flctl release rollback\` do not. Use an exact version, or latest."
+  echo "version $line: flctl $version, the newest release $line.x."
+fi
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
-  fail "Not a version" "\`$version\` is not a flctl version. Use one such as 0.16.0, or latest."
+  fail "Not a version" "\`$version\` is not a flctl version. Use one such as 1.0.2, a line such as 1 or 1.0, or latest."
 # flctl tags a release release/flctl/<version> from 1.0.0-rc.7 on; the releases before it
 # keep their tag releases/gh/<version>.
 tag="release/flctl/$version"
