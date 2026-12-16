@@ -63,6 +63,12 @@ jobs:
           echo "$got"
           # flctl 1.0 prints `flctl 1.0.2 (<commit> <date>)`, an older one `flctl 0.20.0`.
           [[ $got =~ ^flctl\ 1\.0\.2\ \( ]]
+      # What the job's git and ssh read before the action: the action must leave it as it is.
+      - name: Record the runner's git and SSH config
+        run: |
+          set -euo pipefail
+          { cat ~/.gitconfig "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" ~/.ssh/config 2>/dev/null || true; } |
+            git hash-object --stdin >"$RUNNER_TEMP/home-config-before"
       # The default (auto) installs a release before 1.0 with a warning, and checks one of
       # 1.0 or later, which must have its .sha256.
       - id: flctl
@@ -86,3 +92,11 @@ jobs:
           grep -q 'ws_namespace: *github$' resolved.txt
           test "$(git ls-remote --get-url gh_abx:abx-ltd/example.git)" = "https://github.com/abx-ltd/example.git"
           test "$(git ls-remote --get-url ssh://git@github.com/abx-ltd/example.git)" = "https://github.com/abx-ltd/example.git"
+      - name: The runner's own git and SSH config are unchanged
+        run: |
+          set -euo pipefail
+          test -n "$GIT_CONFIG_GLOBAL"
+          case "$GIT_CONFIG_GLOBAL" in "$RUNNER_TEMP"/*) ;; *) exit 1 ;; esac
+          after=$({ cat ~/.gitconfig "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" ~/.ssh/config 2>/dev/null || true; } |
+            git hash-object --stdin)
+          test "$after" = "$(cat "$RUNNER_TEMP/home-config-before")"

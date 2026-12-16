@@ -95,27 +95,47 @@ not export the token to later steps.
    it, unless the job already set one. flctl keeps its repository store there (for
    `worktree` members and thin checkouts) and its package checkouts; its default,
    `/private/stratify`, is not a folder a runner's user can create.
-3. With `git-auth`:
-   - **`~/.ssh/config`** gets `Host <alias>` / `HostName github.com` for each alias of
-     `ssh-aliases`. flctl asks `ssh -G` which host an alias stands for, so that a
-     repository gets the namespace `github` that a pin records. Nothing connects over
-     ssh.
-   - **`url."https://github.com/".insteadOf`** in the global git config, for `<alias>:`,
-     `git@<alias>:`, `ssh://<alias>/`, `ssh://git@<alias>/`, `git@github.com:` and
-     `ssh://git@github.com/`: the URLs of the manifest are fetched over https.
-   - **`credential.https://github.com.helper`** in the global git config answers for
-     github.com with `token`, from a file in `$RUNNER_TEMP/setup-flctl` that only the
-     runner's user reads.
+3. With `git-auth`, for the rest of the job only. Everything is in
+   `$RUNNER_TEMP/setup-flctl`, which the runner empties after the job; the runner's
+   `~/.gitconfig` and `~/.ssh/config` are read, never written, so a self-hosted runner's
+   later jobs, of any repository, find git and ssh as they were.
+   - **A global git config of the job's own**: `GIT_CONFIG_GLOBAL` points the later steps
+     at `$RUNNER_TEMP/setup-flctl/gitconfig`, which includes the runner's (`~/.gitconfig`
+     and `~/.config/git/config`, or the file `GIT_CONFIG_GLOBAL` named before) and adds:
+     - **`url."https://github.com/".insteadOf`** for `<alias>:`, `git@<alias>:`,
+       `ssh://<alias>/`, `ssh://git@<alias>/`, `git@github.com:` and
+       `ssh://git@github.com/`: the URLs of the manifest are fetched over https;
+     - **`credential.https://github.com.helper`**, which answers for github.com with
+       `token`, from a file only the runner's user reads. An empty helper before it drops,
+       for this job, the helpers the runner's config has for github.com.
+     A step that runs `git config --global` writes to that file too, for the job alone.
+   - **An SSH config of the job's own**, with `Host <alias>` / `HostName github.com` for
+     each alias of `ssh-aliases`. flctl asks `ssh -G` which host an alias stands for, so
+     that a repository gets the namespace `github` that a pin records; nothing connects over
+     ssh. An `ssh` in `$RUNNER_TEMP/setup-flctl/bin`, on `PATH`, runs the runner's ssh with
+     `-F` on that config, which includes `~/.ssh/config` first (where it names an alias
+     already, its `HostName` wins) and the system's last. A `-F` of a later step's own
+     comes after it, and wins.
+   Git 2.32 or later reads `GIT_CONFIG_GLOBAL`.
 
 `actions/checkout` keeps its own credential for the repository it checked out; the
 action does not change it.
+
+Before this release the action wrote the rewrites and the helper into the runner's global
+git config, and the aliases into `~/.ssh/config`, where a self-hosted runner kept them for
+every later job: HTTPS git lost the runner's own credential for github.com (the helper
+pointed at a file gone with the job), and SSH URLs of github.com went to https. Remove them
+from such a runner by hand: the `url.https://github.com/.insteadOf` and
+`credential.https://github.com.helper` entries of `~/.gitconfig`, and the `Host` blocks the
+action appended to `~/.ssh/config`.
 
 ## Requirements
 
 - A workflow in a repository of the `abx-ltd` organization. This repository is private,
   and its **Settings → Actions → General → Access** lets the organization's repositories
   use it; a repository outside the organization cannot.
-- `gh`, `git`, `tar` and `ssh` on the runner. GitHub-hosted runners have them.
+- `gh`, `git` (2.32 or later, with `git-auth`), `tar` and `ssh` on the runner. GitHub-hosted
+  runners have them.
 - A flctl release with a tarball for the runner. flctl's release workflow (`release.yml`)
   attaches one for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` to each release; the
   Linux ones need glibc 2.39 (Ubuntu 24.04) or newer, so not `ubuntu-22.04`. There is none
