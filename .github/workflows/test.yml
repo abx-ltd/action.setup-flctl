@@ -1,16 +1,17 @@
 name: Test
 
-# Runs the action on each kind of runner it supports. It needs a token that can read the
-# releases of the flctl repository: the secret FLCTL_TOKEN when the repository has one, else
-# the organization's ABX_GH_PAT. And a flctl release with a tarball for the runner. Not on
-# push: a run without a token can only fail.
+# Runs the action on each kind of runner it supports. flci is downloaded from this
+# repository's public releases with the job's own token; the git steps need a token as a
+# workspace would, the secret FLCTL_TOKEN when the repository has one, else the
+# organization's ABX_GH_PAT. And a flci release with a tarball for the runner: until flctl
+# publishes its first one here, the install steps fail.
 
 on:
   pull_request:
   workflow_dispatch:
     inputs:
       version:
-        description: The flctl version to install.
+        description: The flctl version whose flci to install.
         default: latest
         type: string
 
@@ -27,68 +28,56 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
-      # flctl 0.20.0 has no .sha256 files: the default refuses it.
-      - id: unverified
+      # flctl 1.1.0 published no flci: the step fails, and says to use v1.
+      - id: before
         uses: ./
         continue-on-error: true
         with:
-          version: 0.20.0
-          token: ${{ secrets.FLCTL_TOKEN || secrets.ABX_GH_PAT }}
-          git-auth: "false"
-          require-checksum: "true"
-      - name: With require-checksum true, a release with no checksum is not installed
+          version: 1.1.0
+      - name: A version with no flci is not installed
         env:
-          OUTCOME: ${{ steps.unverified.outcome }}
+          OUTCOME: ${{ steps.before.outcome }}
         run: |
           set -euo pipefail
           test "$OUTCOME" = failure
-          if command -v flctl; then
-            echo "flctl was installed from a release with no checksum"
+          if command -v flci; then
+            echo "flci was installed from a release that has none"
             exit 1
           fi
-      # A 1.x release, whatever `latest` is: its .sha256 is required and checked (auto).
-      - id: pinned
-        uses: ./
-        with:
-          version: 1.0.2
-          token: ${{ secrets.FLCTL_TOKEN || secrets.ABX_GH_PAT }}
-          git-auth: "false"
-      - name: The 1.x release is installed, checked against its .sha256
-        env:
-          VERSION: ${{ steps.pinned.outputs.version }}
-        run: |
-          set -euo pipefail
-          test "$VERSION" = 1.0.2
-          got=$(flctl --version)
-          echo "$got"
-          # flctl 1.0 prints `flctl 1.0.2 (<commit> <date>)`, an older one `flctl 0.20.0`.
-          [[ $got =~ ^flctl\ 1\.0\.2\ \( ]]
       # What the job's git and ssh read before the action: the action must leave it as it is.
       - name: Record the runner's git and SSH config
         run: |
           set -euo pipefail
           { cat ~/.gitconfig "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" ~/.ssh/config 2>/dev/null || true; } |
             git hash-object --stdin >"$RUNNER_TEMP/home-config-before"
-      # The default (auto) installs a release before 1.0 with a warning, and checks one of
-      # 1.0 or later, which must have its .sha256.
-      - id: flctl
+      # No token: flci is installed with the job's own token, and git is left alone.
+      - id: tokenless
+        uses: ./
+        with:
+          version: ${{ inputs.version || 'latest' }}
+      - name: flci is on PATH, at the version the action reports, and git is untouched
+        env:
+          VERSION: ${{ steps.tokenless.outputs.version }}
+        run: |
+          set -euo pipefail
+          got=$(flci --version)
+          echo "$got"
+          [[ $got =~ ^flci\ ${VERSION//./\\.}\ \( ]]
+          test -d "$STRATIFY_HOME"
+          test -z "${GIT_CONFIG_GLOBAL:-}"
+          # flci has the commands of a job, and none of a person's.
+          flci --help | grep -q '^  workflow '
+          if flci doctor; then exit 1; fi
+      # With a token (git-auth auto): git reaches the workspace's repositories with it.
+      - id: flci
         uses: ./
         with:
           version: ${{ inputs.version || 'latest' }}
           token: ${{ secrets.FLCTL_TOKEN || secrets.ABX_GH_PAT }}
-      - name: flctl is on PATH, at the version the action reports
-        env:
-          VERSION: ${{ steps.flctl.outputs.version }}
-        run: |
-          set -euo pipefail
-          got=$(flctl --version)
-          echo "$got"
-          [[ $got =~ ^flctl\ ${VERSION//./\\.}(\ \(|$) ]]
-          test -d "$STRATIFY_HOME"
       - name: An alias URL is a github repository, fetched over https
         run: |
           set -euo pipefail
-          flctl ws resolve gh_abx:abx-ltd/example.git | tee resolved.txt
+          flci ws resolve gh_abx:abx-ltd/example.git | tee resolved.txt
           grep -q 'ws_namespace: *github$' resolved.txt
           test "$(git ls-remote --get-url gh_abx:abx-ltd/example.git)" = "https://github.com/abx-ltd/example.git"
           test "$(git ls-remote --get-url ssh://git@github.com/abx-ltd/example.git)" = "https://github.com/abx-ltd/example.git"

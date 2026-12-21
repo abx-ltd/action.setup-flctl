@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Set up flctl on a GitHub Actions runner. Run by action.yml; see README.md.
+# Set up flci, flctl for CI jobs, on a GitHub Actions runner. Run by action.yml; see
+# README.md.
 #
-#   1. Install the flctl binary of a release, for this runner's platform.
-#   2. Give flctl a home it can write (STRATIFY_HOME), unless the job set one.
-#   3. Let git reach the repositories a flctl workspace lists (.flows/workspace.hcl):
-#      name the SSH host aliases its URLs use, send those URLs to https://github.com,
-#      and answer for github.com with the token. For this job only: the runner's
-#      ~/.gitconfig and ~/.ssh/config are not written.
+#   1. Install the flci binary of a release, for this runner's platform, from the public
+#      releases of `repository` (this action's own repository by default).
+#   2. Give flci a home it can write (STRATIFY_HOME), unless the job set one.
+#   3. With a token (git-auth): let git reach the repositories a flctl workspace lists
+#      (.flows/workspace.hcl): name the SSH host aliases its URLs use, send those URLs to
+#      https://github.com, and answer for github.com with the token. For this job only: the
+#      runner's ~/.gitconfig and ~/.ssh/config are not written.
 #
-# Inputs arrive as SETUP_FLCTL_* variables (not FLCTL_*, which flctl itself reads).
+# Inputs arrive as SETUP_FLCTL_* variables (not FLCTL_*, which flci itself reads).
 
 set -euo pipefail
 
@@ -22,17 +24,19 @@ repository=${SETUP_FLCTL_REPOSITORY:-}
 token=${SETUP_FLCTL_TOKEN:-}
 release_token=${SETUP_FLCTL_RELEASE_TOKEN:-}
 aliases=${SETUP_FLCTL_SSH_ALIASES:-}
-git_auth=${SETUP_FLCTL_GIT_AUTH:-true}
-require_checksum=${SETUP_FLCTL_REQUIRE_CHECKSUM:-auto}
-tools="flctl"
+git_auth=${SETUP_FLCTL_GIT_AUTH:-auto}
+tools="flci"
 
-[ -n "$release_token" ] || release_token=$token
-case "$require_checksum" in
-  auto | true | false) ;;
-  *) fail "Not auto, true or false" "require-checksum is \`$require_checksum\`: write auto, true or false." ;;
+case "$git_auth" in
+  auto) if [ -n "$token" ]; then git_auth=true; else git_auth=false; fi ;;
+  true | false) ;;
+  *) fail "Not auto, true or false" "git-auth is \`$git_auth\`: write auto, true or false." ;;
 esac
-[ -n "$repository" ] || fail "repository is empty" "Set the repository input to the GitHub repository whose releases hold the flctl tarballs."
-[ -n "$release_token" ] || fail "token is not set" "Pass a token that can read the releases of $repository (the token input, or release-token)."
+[ -n "$repository" ] || fail "repository is empty" "Set the repository input to the GitHub repository whose releases hold the flci tarballs."
+[ -n "$release_token" ] || release_token=$token
+# gh asks for a token even for a public repository: the job's GITHUB_TOKEN (action.yml's
+# default) reads one.
+[ -n "$release_token" ] || fail "release-token is empty" "Pass a token that can read the releases of $repository: the job's GITHUB_TOKEN reads a public one."
 : "${RUNNER_TEMP:?RUNNER_TEMP is not set: this script runs on a GitHub Actions runner}"
 : "${GITHUB_PATH:?GITHUB_PATH is not set: this script runs on a GitHub Actions runner}"
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set: this script runs on a GitHub Actions runner}"
@@ -44,42 +48,35 @@ mkdir -p "$home/bin" "$home/download"
 
 # --- the platform --------------------------------------------------------------------
 
-# flctl names a release tarball <tool>-<version>-<arch>-<os>.tar.gz.
+# A flctl release names a tarball <tool>-<version>-<arch>-<os>.tar.gz.
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
-  *) fail "Unsupported runner" "flctl runs on Linux and macOS; this runner is $(uname -s)." ;;
+  *) fail "Unsupported runner" "flci runs on Linux and macOS; this runner is $(uname -s)." ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) arch=x86_64 ;;
   aarch64 | arm64) arch=aarch64 ;;
-  *) fail "Unsupported runner" "flctl is built for x86_64 and aarch64; this runner is $(uname -m)." ;;
+  *) fail "Unsupported runner" "flci is built for x86_64 and aarch64; this runner is $(uname -m)." ;;
 esac
 triple="$arch-$os"
 
 # --- the version -----------------------------------------------------------------------
 
+# The repository's Latest release is the action's own (v2.x.y): `latest` is the newest flci
+# release beside it, tagged release/flctl/<version>, that is not a draft or a pre-release.
 if [ "$version" = latest ]; then
-  tag=$(GH_TOKEN=$release_token gh release view --repo "$repository" --json tagName --jq .tagName) ||
-    fail "No latest release" "Cannot read the latest release of $repository. Check that the token can read it."
-  version=$tag
+  released=$(GH_TOKEN=$release_token gh api --paginate "repos/$repository/releases?per_page=100" \
+    --jq '.[] | select(.draft | not) | select(.prerelease | not) | .tag_name | select(startswith("release/flctl/")) | ltrimstr("release/flctl/")') ||
+    fail "No latest release" "Cannot list the releases of $repository. Check that release-token can read it."
+  version=$( (grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$released" || true) | sort -V | tail -n 1)
+  [ -n "$version" ] || fail "No flci release" "$repository has no release tagged release/flctl/<version> yet."
 fi
 version=${version#release/flctl/}
-version=${version#releases/gh/}
 version=${version#v}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
-  fail "Not a version" "\`$version\` is not a flctl version. Use one such as 0.16.0, or latest."
-# flctl tags a release release/flctl/<version> from 1.0.0-rc.7 on; the releases before it
-# keep their tag releases/gh/<version>.
+  fail "Not a version" "\`$version\` is not a flctl version. Use one such as 1.1.1, or latest."
 tag="release/flctl/$version"
-if ! GH_TOKEN=$release_token gh release view "$tag" --repo "$repository" --json tagName >/dev/null 2>&1; then
-  tag="releases/gh/$version"
-fi
-# auto: flctl publishes a `.sha256` beside each tarball from 1.0 on (its release fails without
-# one), so from 1.0.0 (an rc of 1.0 too) a missing one is refused; before 1.0 none has one.
-if [ "$require_checksum" = auto ]; then
-  if [ "${version%%.*}" -ge 1 ]; then require_checksum=true; else require_checksum=false; fi
-fi
 
 # --- the binary --------------------------------------------------------------------------
 
@@ -89,12 +86,11 @@ for tool in $tools; do
     --pattern "$asset" --dir "$home/download" --clobber; then
     attached=$(GH_TOKEN=$release_token gh release view "$tag" --repo "$repository" \
       --json assets --jq '[.assets[].name] | join(", ")' 2>/dev/null) ||
-      fail "No release $version" "Cannot read the release $tag of $repository. Check the version, and that the token can read the repository."
+      fail "No release $version" "$repository has no release $tag. flci is published with the flctl releases after 1.1.0: for an older version, or for flctl itself, use abx-ltd/action.setup-flctl@v1."
     fail "No $triple build of $version" "The release $tag of $repository has no $asset. It holds: ${attached:-nothing}."
   fi
-  # The checksum the release publishes beside it (`<asset>.sha256`, from flctl 1.0): a
-  # tarball is installed only when it matches. A release with no checksum is refused when
-  # require-checksum is true (auto: from 1.0.0 on), and installed with a warning otherwise.
+  # The checksum the release publishes beside it (`<asset>.sha256`): a tarball is installed
+  # only when it matches, and a release with no checksum is refused.
   sum="$asset.sha256"
   if GH_TOKEN=$release_token gh release download "$tag" --repo "$repository" \
     --pattern "$sum" --dir "$home/download" --clobber 2>/dev/null; then
@@ -114,10 +110,8 @@ for tool in $tools; do
       fail "Unreadable checksum" "Cannot download $sum from the release $tag of $repository, nor list its assets, so $asset cannot be verified. Nothing was installed."
     if grep -qxF -- "$sum" <<<"$attached"; then
       fail "Unreadable checksum" "The release $tag has $sum, but it could not be downloaded, so $asset cannot be verified. Nothing was installed."
-    elif [ "$require_checksum" = true ]; then
-      fail "No checksum" "The release $tag of $repository has no $sum, so $asset cannot be verified. Nothing was installed. flctl publishes a checksum beside each tarball from 1.0 on; for a release before 1.0, require-checksum auto or false installs it unverified."
     fi
-    echo "::warning title=No checksum::The release $tag has no $sum (flctl before 1.0 publishes none): $asset is installed unverified."
+    fail "No checksum" "The release $tag of $repository has no $sum, so $asset cannot be verified. Nothing was installed."
   fi
   # Only the binary, whatever else the tarball holds.
   tar -xzf "$home/download/$asset" -C "$home/bin" "$tool" ||
@@ -132,9 +126,9 @@ for tool in $tools; do
   "$home/bin/$tool" --version
 done
 
-# --- flctl's home ------------------------------------------------------------------------
+# --- flci's home -------------------------------------------------------------------------
 
-# flctl keeps its repository store (`worktree` members, thin checkouts) and its package
+# flci keeps its repository store (`worktree` members, thin checkouts) and its package
 # checkouts under $STRATIFY_HOME, by default /private/stratify, which a runner's user
 # cannot create. A home the job chose is kept.
 if [ -z "${STRATIFY_HOME:-}" ]; then
@@ -143,13 +137,17 @@ if [ -z "${STRATIFY_HOME:-}" ]; then
   echo "STRATIFY_HOME is $home/stratify for the steps after this one."
 fi
 
-# --- git, for `flctl ws` -----------------------------------------------------------------
+# --- git, for `flci ws` ------------------------------------------------------------------
 
 if [ "$git_auth" != true ]; then
-  echo "git-auth is $git_auth: git is left as it is."
+  if [ -z "$token" ]; then
+    echo "No token: git is left as it is, and reaches public repositories only."
+  else
+    echo "git-auth is false: git is left as it is."
+  fi
   exit 0
 fi
-[ -n "$token" ] || fail "token is not set" "Pass a token that can read the repositories of the workspace, or set git-auth to false."
+[ -n "$token" ] || fail "token is not set" "git-auth is true: pass a token that can read the repositories of the workspace, or set git-auth to auto or false."
 
 # Nothing here outlives the job. A self-hosted runner keeps its home between jobs, and every
 # job of every repository on it would otherwise inherit what this step wrote there. So the
@@ -185,7 +183,7 @@ rewrite() {
     git config --file "$gitconfig" --add "$key" "$1"
 }
 
-# `Host <alias>` in the job's SSH config, so that `ssh -G <alias>` says github.com: flctl asks
+# `Host <alias>` in the job's SSH config, so that `ssh -G <alias>` says github.com: flci asks
 # it which host an alias stands for, to give the repository the namespace `github` that pins
 # record. Nothing connects over ssh. The user's config comes first: where it names the alias
 # already, ssh takes its HostName, as it did when the action wrote ~/.ssh/config.
@@ -198,7 +196,7 @@ for dir in "${path_dirs[@]}"; do
     break
   fi
 done
-[ -n "$real_ssh" ] || fail "ssh is not installed" "flctl asks ssh which host an SSH alias stands for. Install the OpenSSH client on this runner."
+[ -n "$real_ssh" ] || fail "ssh is not installed" "flci asks ssh which host an SSH alias stands for. Install the OpenSSH client on this runner."
 if [ ! -f "$ssh_config" ]; then
   (umask 077 && printf 'Include %s/.ssh/config\n' "$HOME" >"$ssh_config")
 fi
