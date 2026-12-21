@@ -1,26 +1,28 @@
-name: Set up flctl
+name: Set up flci
 description: >
-  Installs flctl and lets git reach the repositories of a flctl workspace, so a job can
-  run `flctl ws …` on .flows/workspace.hcl and `flctl --yes workflow …` on
-  .flows/workflows.hcl.
+  Installs flci, flctl for CI jobs, from public releases, and lets git reach the
+  repositories of a flctl workspace with a token, so a job can run `flci ws …` on
+  .flows/workspace.hcl and `flci --yes workflow …` on .flows/workflows.hcl.
 
 inputs:
   version:
-    description: The flctl version to install, such as 1.0.2, or `latest` for the latest release.
+    description: >
+      The flctl version whose flci to install, such as 1.1.1, or `latest`: the newest release
+      of `repository` tagged release/flctl/<version> that is not a pre-release.
     default: latest
   token:
     description: >
-      A token that can read the contents of every repository of the workspace, and the
-      releases of `repository` unless `release-token` is given.
-    required: true
-  release-token:
-    description: A token that can read the releases of `repository`. Default, the `token` input.
+      A token that can read the contents of every repository of the workspace, for git. Not
+      needed to install flci, nor for a workspace whose repositories are all public.
     default: ""
-  repository:
+  release-token:
     description: >
-      The GitHub repository whose releases hold the flctl tarballs. One binary, flctl,
-      runs both `flctl ws …` and, in jobs, `flctl --yes workflow …`.
-    default: abx-ltd/rust.flctl-command
+      A token that can read the releases of `repository`. Default, the job's own token, which
+      reads a public repository.
+    default: ${{ github.token }}
+  repository:
+    description: The GitHub repository whose releases hold the flci tarballs.
+    default: abx-ltd/action.setup-flctl
   ssh-aliases:
     description: >
       The SSH host aliases that stand for github.com in the URLs of .flows/workspace.hcl
@@ -28,17 +30,11 @@ inputs:
     default: gh_abx
   git-auth:
     description: >
-      `true` sets git up, for the rest of the job only, so that `flctl ws` fetches the
+      `true` sets git up, for the rest of the job only, so that `flci ws` fetches the
       workspace's repositories with `token`: a global git config and an SSH config of the
       job's own, in RUNNER_TEMP. The runner's ~/.gitconfig and ~/.ssh/config are not
-      written. `false` installs flctl and leaves git alone.
-    default: "true"
-  require-checksum:
-    description: >
-      `auto` requires the release's `.sha256` from flctl 1.0.0 on (flctl publishes one beside
-      each tarball from 1.0), and installs a release before 1.0, which has none, with a
-      warning. `true` requires it for any version; `false` never does. A tarball that does
-      not match its `.sha256` is never installed.
+      written. `false` installs flci and leaves git alone. `auto`: `true` when `token` is
+      given, else `false`.
     default: "auto"
 
 outputs:
@@ -58,5 +54,4 @@ runs:
         SETUP_FLCTL_REPOSITORY: ${{ inputs.repository }}
         SETUP_FLCTL_SSH_ALIASES: ${{ inputs.ssh-aliases }}
         SETUP_FLCTL_GIT_AUTH: ${{ inputs.git-auth }}
-        SETUP_FLCTL_REQUIRE_CHECKSUM: ${{ inputs.require-checksum }}
       run: bash "$GITHUB_ACTION_PATH/setup.sh"
