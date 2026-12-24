@@ -86,7 +86,7 @@ for tool in $tools; do
     --pattern "$asset" --dir "$home/download" --clobber; then
     attached=$(GH_TOKEN=$release_token gh release view "$tag" --repo "$repository" \
       --json assets --jq '[.assets[].name] | join(", ")' 2>/dev/null) ||
-      fail "No release $version" "$repository has no release $tag. flci is published with the flctl releases after 1.1.0: for an older version, or for flctl itself, use abx-ltd/action.setup-flctl@v1."
+      fail "No release $version" "$repository has no release $tag. flci is published with the flctl releases after 1.1.0: for an older version, or for flctl itself, use riverbase-io/action.setup-flctl@v1."
     fail "No $triple build of $version" "The release $tag of $repository has no $asset. It holds: ${attached:-nothing}."
   fi
   # The checksum the release publishes beside it (`<asset>.sha256`): a tarball is installed
