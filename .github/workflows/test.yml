@@ -1,10 +1,9 @@
 name: Test
 
 # Runs the action on each kind of runner it supports. flci is downloaded from this
-# repository's public releases with the job's own token; the git steps need a token as a
-# workspace would, the secret FLCTL_TOKEN when the repository has one, else the
-# organization's ABX_GH_PAT. And a flci release with a tarball for the runner: until flctl
-# publishes its first one here, the install steps fail.
+# repository's public releases with the job's own token; the git steps read how git and flci
+# resolve a URL and fetch nothing, so that token does for them too. It needs a flci release
+# with a tarball for the runner: until flctl publishes its first one here, the install steps fail.
 
 on:
   pull_request:
@@ -73,14 +72,14 @@ jobs:
         uses: ./
         with:
           version: ${{ inputs.version || 'latest' }}
-          token: ${{ secrets.FLCTL_TOKEN || secrets.ABX_GH_PAT }}
+          token: ${{ github.token }}
       - name: An alias URL is a github repository, fetched over https
         run: |
           set -euo pipefail
-          flci ws resolve gh_abx:abx-ltd/example.git | tee resolved.txt
+          flci ws resolve gh_abx:riverbase-io/example.git | tee resolved.txt
           grep -q 'ws_namespace: *github$' resolved.txt
-          test "$(git ls-remote --get-url gh_abx:abx-ltd/example.git)" = "https://github.com/abx-ltd/example.git"
-          test "$(git ls-remote --get-url ssh://git@github.com/abx-ltd/example.git)" = "https://github.com/abx-ltd/example.git"
+          test "$(git ls-remote --get-url gh_abx:riverbase-io/example.git)" = "https://github.com/riverbase-io/example.git"
+          test "$(git ls-remote --get-url ssh://git@github.com/riverbase-io/example.git)" = "https://github.com/riverbase-io/example.git"
       - name: The runner's own git and SSH config are unchanged
         run: |
           set -euo pipefail

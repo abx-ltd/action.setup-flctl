@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: abx-ltd/action.setup-flctl@v2
+      - uses: riverbase-io/action.setup-flctl@v2
         with:
           token: ${{ secrets.FLCTL_TOKEN }} # reads the workspace's repositories
 
@@ -45,7 +45,7 @@ no pin there mounts its members at the head of their branches instead: `flci ws 
 | `token` | none | A token that can read the contents of every repository of the workspace, for git. Not needed to install flci, nor for a workspace whose repositories are all public. |
 | `version` | `latest` | The flctl version whose flci to install, such as `1.1.1`, or `latest`: the newest release of `repository` tagged `release/flctl/<version>` that is not a pre-release. |
 | `release-token` | the job's `GITHUB_TOKEN` | A token that can read the releases of `repository`. |
-| `repository` | `abx-ltd/action.setup-flctl` | The GitHub repository whose releases hold the flci tarballs. |
+| `repository` | `riverbase-io/action.setup-flctl` | The GitHub repository whose releases hold the flci tarballs. |
 | `ssh-aliases` | `gh_abx` | The SSH host aliases that stand for github.com in the URLs of `.flows/workspace.hcl` (`gh_abx` in `gh_abx:org/repo.git`), separated by spaces or commas. May be empty. |
 | `git-auth` | `auto` | `auto`: set git up when `token` is given, else leave it alone. `true` requires `token`. `false` installs flci and leaves git alone. |
 
@@ -124,7 +124,7 @@ beside it are never marked Latest.
 
 ### From v1
 
-`@v1` installs `flctl` itself, from flctl's private releases (`abx-ltd/rust.flctl-command`),
+`@v1` installs `flctl` itself, from flctl's private releases (`riverbase-io/rust.flctl-command`),
 with a token that reads them, and keeps doing so. To move a job to `@v2`:
 
 - write `flci` where the job wrote `flctl` (`flci ws switch ~latest`, `flci --yes workflow

@@ -22,7 +22,7 @@ inputs:
     default: ${{ github.token }}
   repository:
     description: The GitHub repository whose releases hold the flci tarballs.
-    default: abx-ltd/action.setup-flctl
+    default: riverbase-io/action.setup-flctl
   ssh-aliases:
     description: >
       The SSH host aliases that stand for github.com in the URLs of .flows/workspace.hcl
